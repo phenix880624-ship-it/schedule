@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排班表</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --line:#e3e6eb; --text:#1f2933; --muted:#6b7480;
+    --accent:#2f6fde; --danger:#d64545; --today:#fff7e0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  header{padding:16px 24px;background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:20px}
+
+  /* 版面：左側填寫、右側內容 */
+  main{max-width:1400px;margin:0 auto;padding:20px;display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;align-items:start;transition:grid-template-columns .2s}
+  main.collapsed{grid-template-columns:48px minmax(0,1fr)}
+  .right{display:flex;flex-direction:column;gap:20px;min-width:0}
+  aside{position:sticky;top:16px}
+  @media (max-width:600px){
+    main,main.collapsed{grid-template-columns:1fr}
+    aside{position:static}
+  }
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .card h2{margin:0;font-size:16px}
+
+  /* 側欄收合 */
+  .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .side-body{margin-top:4px}
+  .toggle{padding:4px 9px;font-size:15px;line-height:1}
+  main.collapsed aside .card{padding:10px 6px}
+  main.collapsed .side-body{display:none}
+  main.collapsed .side-head{flex-direction:column-reverse;gap:12px}
+  main.collapsed .side-head h2{writing-mode:vertical-rl;letter-spacing:4px;cursor:pointer}
+  @media (max-width:600px){
+    main.collapsed aside .card{padding:12px 16px}
+    main.collapsed .side-head{flex-direction:row}
+    main.collapsed .side-head h2{writing-mode:horizontal-tb;letter-spacing:0}
+  }
+
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-family:inherit;background:#fff}
+  .row{display:grid;grid-template-columns:1fr 88px;gap:8px}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:6px;padding:7px 12px;font-size:14px;font-family:inherit;color:var(--text)}
+  button:hover{background:#f3f5f8}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.08);background:var(--accent)}
+  button.block{width:100%;margin-top:14px;padding:10px}
+  button.link{border-color:transparent;background:none;padding:3px 7px;color:var(--accent)}
+  button.link:hover{background:#eef3fd}
+  button.link.danger{color:var(--danger)}
+  button.link.danger:hover{background:#fdecec}
+  .hint{font-size:13px;margin-top:8px;min-height:18px}
+  .hint.err{color:var(--danger)} .hint.ok{color:#2a8a4a}
+  .muted{font-size:13px;color:var(--muted)}
+
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .toolbar .month{font-size:18px;font-weight:600;min-width:130px;text-align:center}
+  .toolbar .spacer{flex:1}
+  .toolbar select{width:auto}
+
+  /* 月曆 */
+  .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+  .cal .wd{background:#f0f2f5;text-align:center;padding:6px;font-weight:600;font-size:13px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .cal .wd.sun,.cal .day.sun .num{color:#c0392b}
+  .cal .wd.sat,.cal .day.sat .num{color:#2a6fb5}
+  .cal .day{min-height:104px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;overflow:hidden}
+  .cal .day:hover{background:#f4f7ff}
+  .cal .day.other{background:#fafafa;cursor:default}
+  .cal .day.other .num{color:#c3c8cf}
+  .cal .day.today{background:var(--today)}
+  .day .top{display:flex;justify-content:space-between;align-items:center}
+  .day .num{font-weight:600;font-size:13px}
+  .day .dh{font-size:11px;color:var(--muted)}
+  .chip{display:block;margin-top:3px;padding:2px 5px;border-radius:4px;font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:4px solid;color:var(--text)}
+
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{background:#f0f2f5;font-weight:600;font-size:13px}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tfoot td{font-weight:700;background:#fafbfc}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .swatch{width:26px;height:22px;padding:0;border:1px solid var(--line);border-radius:4px;cursor:pointer;vertical-align:middle;margin-right:8px;background:none}
+  .empty{color:var(--muted);text-align:center;padding:16px}
+
+  /* 當日細節視窗 */
+  .modal-bg{position:fixed;inset:0;background:rgba(20,25,35,.45);display:none;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:50;overflow:auto}
+  .modal-bg.show{display:flex}
+  .modal{background:#fff;border-radius:12px;width:min(820px,100%);box-shadow:0 12px 40px rgba(0,0,0,.2)}
+  .modal-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .modal-head h2{margin:0;font-size:18px}
+  .modal-head .spacer{flex:1}
+  .modal-body{padding:16px 18px}
+  .modal h3{font-size:14px;margin:18px 0 8px}
+  .modal h3:first-child{margin-top:0}
+
+  .timeline{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .tl-row{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px;height:26px}
+  .tl-name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl-track{position:relative;height:18px;background:repeating-linear-gradient(90deg,#f3f4f7 0 calc(100%/24 - 1px),#e8eaee calc(100%/24 - 1px) calc(100%/24));border-radius:3px}
+  .tl-bar{position:absolute;top:0;bottom:0;border-radius:3px;color:#fff;font-size:11px;line-height:18px;padding:0 4px;white-space:nowrap;overflow:hidden}
+  .tl-ruler{position:relative;height:16px;font-size:11px;color:var(--muted)}
+  .tl-ruler span{position:absolute;transform:translateX(-50%)}
+
+  .edit-grid{display:grid;grid-template-columns:1.1fr 1.3fr .8fr 1.3fr .8fr;gap:6px;align-items:center}
+  .edit-grid input,.edit-grid select{padding:6px 7px;font-size:13px}
+  .edit-actions{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+  .add-box{background:#f8f9fb;border:1px dashed #cfd5dd;border-radius:8px;padding:10px 12px}
+  .add-box .labels{display:grid;grid-template-columns:1.1fr 1.3fr .8fr 1.3fr .8fr;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
+  @media (max-width:600px){ .edit-grid,.add-box .labels{grid-template-columns:1fr 1fr} }
+</style>
+</head>
+<body>
+<header><h1>排班表</h1></header>
+
+<main id="main">
+  <!-- 左側：填寫（可收合） -->
+  <aside>
+    <div class="card">
+      <div class="side-head">
+        <h2 id="sideTitle">新增排班</h2>
+        <button class="toggle" id="toggleSide" title="收合填寫區">«</button>
+      </div>
+      <div class="side-body">
+        <label for="name">姓名</label>
+        <input id="name" list="nameList" placeholder="輸入姓名" autocomplete="off">
+        <datalist id="nameList"></datalist>
+
+        <label>開始時間</label>
+        <div class="row"><input type="date" id="sDate"><select id="sHour"></select></div>
+
+        <label>結束時間</label>
+        <div class="row"><input type="date" id="eDate"><select id="eHour"></select></div>
+
+        <div class="muted" id="preview" style="margin-top:8px"></div>
+        <button class="primary block" id="addBtn">加入排班</button>
+        <div class="hint" id="hint"></div>
+        <p class="muted">點月曆上的日期，可查看並調整當日人員。</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右側：月曆＋總表＋記錄 -->
+  <div class="right">
+    <section class="card">
+      <div class="toolbar">
+        <button id="prev">‹ 上月</button>
+        <div class="month" id="monthLabel"></div>
+        <button id="next">下月 ›</button>
+        <button id="todayBtn">本月</button>
+        <div class="spacer"></div>
+        <select id="filter"><option value="">全部人員</option></select>
+      </div>
+      <div class="cal" id="cal"></div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <h2 id="sumTitle">當月總表</h2>
+        <div class="spacer"></div>
+        <button id="exportBtn">匯出 CSV</button>
+      </div>
+      <table>
+        <thead><tr><th>姓名（點色塊可換色）</th><th class="num">班次數</th><th class="num">出勤天數</th><th class="num">總時數</th></tr></thead>
+        <tbody id="sumBody"></tbody>
+        <tfoot id="sumFoot"></tfoot>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="toolbar"><h2>時間記錄</h2></div>
+      <table>
+        <thead><tr><th>姓名</th><th>開始</th><th>結束</th><th class="num">本月時數</th><th></th></tr></thead>
+        <tbody id="recBody"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<!-- 當日細節 -->
+<div class="modal-bg" id="dayModal">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h2 id="dayTitle"></h2>
+      <span class="muted" id="daySub"></span>
+      <div class="spacer"></div>
+      <button id="dayPrev" title="前一天">‹</button>
+      <button id="dayNext" title="後一天">›</button>
+      <button id="dayClose" title="關閉">✕</button>
+    </div>
+    <div class="modal-body" id="dayBody"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const KEY = 'shift-schedule-v1', CKEY = 'shift-schedule-colors-v1', UKEY = 'shift-schedule-ui-v1';
+  const WD = ['日','一','二','三','四','五','六'];
+  const HOUR = 3600000;
+  const $ = id => document.getElementById(id);
+
+  // ---------- 資料存取 ----------
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  let shifts = load(KEY, []);
+  let colors = load(CKEY, {});
+  let ui = load(UKEY, { collapsed: false });
+  const save = () => { store(KEY, shifts); store(CKEY, colors); };
+
+  // ---------- 顏色：依加入順序分配明顯不同的顏色 ----------
+  const PALETTE = ['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00acc1',
+                   '#d81b60','#6d4c41','#3949ab','#7cb342','#f4511e','#546e7a'];
+  function hslToHex(h, s, l){
+    s /= 100; l /= 100;
+    const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+    return `#${f(0)}${f(8)}${f(4)}`;
+  }
+  function nextColor(){
+    const used = new Set(Object.values(colors).map(c => c.toLowerCase()));
+    const free = PALETTE.find(c => !used.has(c));
+    if (free) return free;
+    return hslToHex((Object.keys(colors).length * 137.5) % 360, 62, 45);
+  }
+  const colorOf = name => colors[name] || (colors[name] = nextColor());
+  [...shifts].sort((a, b) => a.start - b.start).forEach(s => colorOf(s.name));
+  save();
+
+  // ---------- 工具 ----------
+  const pad = n => String(n).padStart(2, '0');
+  const dKey = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const fmt = ts => { const d = new Date(ts); return `${dKey(d)} ${pad(d.getHours())}:00`; };
+  const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const toTs = (dateStr, hour) => { const d = parseKey(dateStr); d.setHours(hour); return d.getTime(); };
+  const hrs = (a, b) => Math.round((b - a) / HOUR);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // 結束時間若是 00:00，顯示成「前一天 24:00」較直覺
+  function splitEnd(ts){
+    const d = new Date(ts);
+    if (d.getHours() === 0){ const p = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1); return [dKey(p), 24]; }
+    return [dKey(d), d.getHours()];
+  }
+  const hourOpts = (from, to, sel) => {
+    let h = ''; for (let i = from; i <= to; i++) h += `<option value="${i}"${i === +sel ? ' selected' : ''}>${pad(i)}:00</option>`; return h;
+  };
+  const names = () => [...new Set(shifts.map(s => s.name))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+
+  // 一筆班次依每天切段（跨夜班會拆成多段）
+  function segments(s){
+    const out = []; let cur = s.start;
+    while (cur < s.end){
+      const d = new Date(cur);
+      const nextMid = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      const segEnd = Math.min(nextMid, s.end);
+      out.push({ key: dKey(d), sh: d.getHours(), eh: segEnd === nextMid ? 24 : new Date(segEnd).getHours(),
+                 hours: hrs(cur, segEnd), shift: s, date: d });
+      cur = segEnd;
+    }
+    return out;
+  }
+
+  function validate(name, start, end, excludeId){
+    if (!name) return '請輸入姓名';
+    if (isNaN(start) || isNaN(end)) return '請選擇日期';
+    if (end <= start) return '結束時間需晚於開始時間';
+    const c = shifts.find(x => x.id !== excludeId && x.name === name && x.start < end && start < x.end);
+    if (c) return `與 ${name} 既有班次重疊：${fmt(c.start)} ~ ${fmt(c.end)}`;
+    return '';
+  }
+  function addShift(name, start, end){
+    colorOf(name);
+    shifts.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, start, end });
+    save();
+  }
+  function deleteShift(id){
+    const s = shifts.find(x => x.id === id);
+    if (s && confirm(`確定刪除 ${s.name}　${fmt(s.start)} ~ ${fmt(s.end)}？`)){
+      shifts = shifts.filter(x => x.id !== id); save(); return true;
+    }
+    return false;
+  }
+
+  // ---------- 側欄收合 ----------
+  function applyCollapse(){
+    $('main').classList.toggle('collapsed', ui.collapsed);
+    $('toggleSide').textContent = ui.collapsed ? '»' : '«';
+    $('toggleSide').title = ui.collapsed ? '展開填寫區' : '收合填寫區';
+  }
+  $('toggleSide').onclick = () => { ui.collapsed = !ui.collapsed; store(UKEY, ui); applyCollapse(); };
+  $('sideTitle').onclick = () => { if (ui.collapsed){ ui.collapsed = false; store(UKEY, ui); applyCollapse(); } };
+  applyCollapse();
+
+  // ---------- 左側表單 ----------
+  $('sHour').innerHTML = hourOpts(0, 23, 9);
+  $('eHour').innerHTML = hourOpts(0, 24, 18);
+  $('sDate').value = $('eDate').value = dKey(new Date());
+
+  function updatePreview(){
+    const s = toTs($('sDate').value, +$('sHour').value), e = toTs($('eDate').value, +$('eHour').value);
+    $('preview').textContent = (isNaN(s) || isNaN(e)) ? '' : (e > s ? `共 ${hrs(s, e)} 小時` : '結束時間需晚於開始時間');
+  }
+  $('sDate').addEventListener('change', () => { if ($('eDate').value < $('sDate').value) $('eDate').value = $('sDate').value; updatePreview(); });
+  ['sHour','eDate','eHour'].forEach(id => $(id).addEventListener('change', updatePreview));
+  const hint = (msg, ok) => { $('hint').textContent = msg; $('hint').className = 'hint ' + (ok ? 'ok' : 'err'); };
+
+  $('addBtn').addEventListener('click', () => {
+    const name = $('name').value.trim();
+    const start = toTs($('sDate').value, +$('sHour').value), end = toTs($('eDate').value, +$('eHour').value);
+    const err = validate(name, start, end); if (err) return hint(err);
+    addShift(name, start, end);
+    hint(`已加入：${name}　${fmt(start)} ~ ${fmt(end)}（${hrs(start, end)} 小時）`, true);
+    const sd = new Date(start); view = new Date(sd.getFullYear(), sd.getMonth(), 1);
+    render();
+  });
+
+  // ---------- 月曆 / 總表 / 記錄 ----------
+  let view = new Date(); view = new Date(view.getFullYear(), view.getMonth(), 1);
+  $('prev').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); };
+  $('next').onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); };
+  $('todayBtn').onclick = () => { const t = new Date(); view = new Date(t.getFullYear(), t.getMonth(), 1); render(); };
+  $('filter').onchange = render;
+
+  function monthData(){
+    const y = view.getFullYear(), m = view.getMonth();
+    const mStart = new Date(y, m, 1).getTime(), mEnd = new Date(y, m + 1, 1).getTime();
+    const who = $('filter').value;
+    const list = shifts.filter(s => s.start < mEnd && s.end > mStart && (!who || s.name === who)).sort((a, b) => a.start - b.start);
+    const segs = list.flatMap(segments).filter(g => g.date.getTime() >= mStart && g.date.getTime() < mEnd);
+    return { y, m, list, segs };
+  }
+
+  function renderNames(){
+    const ns = names();
+    $('nameList').innerHTML = ns.map(n => `<option value="${esc(n)}">`).join('');
+    const f = $('filter'), cur = f.value;
+    f.innerHTML = '<option value="">全部人員</option>' + ns.map(n => `<option>${esc(n)}</option>`).join('');
+    f.value = ns.includes(cur) ? cur : '';
+  }
+
+  const chipStyle = name => { const c = colorOf(name); return `background:${c}22;border-color:${c}`; };
+
+  function render(){
+    renderNames();
+    const { y, m, list, segs } = monthData();
+    $('monthLabel').textContent = `${y} 年 ${m + 1} 月`;
+    $('sumTitle').textContent = `${y} 年 ${m + 1} 月 總表`;
+
+    // 月曆
+    const byDay = {};
+    segs.forEach(g => (byDay[g.key] ||= []).push(g));
+    const offset = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+    const cells = Math.ceil((offset + days) / 7) * 7, todayKey = dKey(new Date());
+    let html = WD.map((w, i) => `<div class="wd ${i===0?'sun':i===6?'sat':''}">${w}</div>`).join('');
+    for (let i = 0; i < cells; i++){
+      const d = new Date(y, m, 1 - offset + i), k = dKey(d), inM = d.getMonth() === m, wd = d.getDay();
+      const items = inM ? (byDay[k] || []).sort((a, b) => a.sh - b.sh || a.shift.name.localeCompare(b.shift.name)) : [];
+      const dh = items.reduce((t, g) => t + g.hours, 0);
+      html += `<div class="day ${inM ? '' : 'other'} ${inM && k === todayKey ? 'today' : ''} ${wd===0?'sun':wd===6?'sat':''}" data-date="${inM ? k : ''}">
+        <div class="top"><span class="num">${d.getDate()}</span>${dh ? `<span class="dh">${dh}h</span>` : ''}</div>
+        ${items.map(g => `<span class="chip" style="${chipStyle(g.shift.name)}" title="${esc(g.shift.name)} ${fmt(g.shift.start)} ~ ${fmt(g.shift.end)}">${pad(g.sh)}-${pad(g.eh)} ${esc(g.shift.name)}</span>`).join('')}
+      </div>`;
+    }
+    $('cal').innerHTML = html;
+
+    // 總表
+    const per = {};
+    segs.forEach(g => { const p = per[g.shift.name] ||= { hours: 0, ids: new Set(), days: new Set() };
+      p.hours += g.hours; p.ids.add(g.shift.id); p.days.add(g.key); });
+    const rows = Object.entries(per).sort((a, b) => b[1].hours - a[1].hours);
+    $('sumBody').innerHTML = rows.length ? rows.map(([n, p]) =>
+      `<tr><td><input type="color" class="swatch" data-name="${esc(n)}" value="${colorOf(n)}" title="更換 ${esc(n)} 的顏色">${esc(n)}</td>
+       <td class="num">${p.ids.size}</td><td class="num">${p.days.size}</td><td class="num">${p.hours} 小時</td></tr>`).join('')
+      : `<tr><td colspan="4" class="empty">本月尚無排班</td></tr>`;
+    const tot = rows.reduce((t, [, p]) => t + p.hours, 0);
+    $('sumFoot').innerHTML = rows.length ? `<tr><td>合計（${rows.length} 人）</td><td class="num">${list.length}</td><td></td><td class="num">${tot} 小時</td></tr>` : '';
+
+    // 時間記錄
+    const inMonth = {}; segs.forEach(g => inMonth[g.shift.id] = (inMonth[g.shift.id] || 0) + g.hours);
+    $('recBody').innerHTML = list.length ? list.map(s => {
+      const full = hrs(s.start, s.end), h = inMonth[s.id] || 0;
+      return `<tr><td><span class="dot" style="background:${colorOf(s.name)}"></span>${esc(s.name)}</td>
+        <td>${fmt(s.start)}（${WD[new Date(s.start).getDay()]}）</td><td>${fmt(s.end)}</td>
+        <td class="num">${h}${h !== full ? ` / ${full}` : ''} 小時</td>
+        <td class="num"><button class="link danger" data-del="${s.id}">刪除</button></td></tr>`;
+    }).join('') : `<tr><td colspan="5" class="empty">本月尚無記錄</td></tr>`;
+  }
+
+  // 換色
+  $('sumBody').addEventListener('input', e => {
+    if (!e.target.classList.contains('swatch')) return;
+    colors[e.target.dataset.name] = e.target.value; save();
+    clearTimeout(render.t); render.t = setTimeout(() => { render(); renderDay(); }, 60);
+  });
+  // 記錄刪除
+  $('recBody').addEventListener('click', e => { const id = e.target.dataset.del; if (id && deleteShift(id)) { render(); renderDay(); } });
+
+  // ---------- 當日細節 ----------
+  let openDay = null, editingId = null, addDraft = { name: '', sh: 9, eDate: '', eh: 18 };
+
+  $('cal').addEventListener('click', e => {
+    const cell = e.target.closest('.day'); if (!cell || !cell.dataset.date) return;
+    openDayModal(cell.dataset.date);
+  });
+  function openDayModal(key){
+    openDay = key; editingId = null; addDraft.eDate = key;
+    renderDay(); $('dayModal').classList.add('show');
+  }
+  function closeDay(){ openDay = null; editingId = null; $('dayModal').classList.remove('show'); }
+  function shiftDay(n){
+    const d = parseKey(openDay); d.setDate(d.getDate() + n);
+    openDayModal(dKey(d));
+    if (d.getMonth() !== view.getMonth() || d.getFullYear() !== view.getFullYear()){ view = new Date(d.getFullYear(), d.getMonth(), 1); render(); }
+  }
+  $('dayClose').onclick = closeDay;
+  $('dayPrev').onclick = () => shiftDay(-1);
+  $('dayNext').onclick = () => shiftDay(1);
+  $('dayModal').addEventListener('click', e => { if (e.target.id === 'dayModal') closeDay(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && openDay) closeDay(); });
+
+  function renderDay(){
+    if (!openDay) return;
+    const d = parseKey(openDay), ds = d.getTime(), de = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    const segs = shifts.filter(s => s.start < de && s.end > ds).flatMap(segments).filter(g => g.key === openDay)
+                       .sort((a, b) => a.sh - b.sh || a.shift.name.localeCompare(b.shift.name));
+    const total = segs.reduce((t, g) => t + g.hours, 0);
+    $('dayTitle').textContent = `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日（${WD[d.getDay()]}）`;
+    $('daySub').textContent = segs.length ? `${new Set(segs.map(g => g.shift.name)).size} 人・共 ${total} 小時` : '尚無排班';
+
+    let h = '';
+    // 時間軸
+    if (segs.length){
+      h += `<h3>時間軸</h3><div class="timeline">
+        <div class="tl-row"><div></div><div class="tl-ruler">${[0,3,6,9,12,15,18,21,24].map(x => `<span style="left:${x/24*100}%">${x}</span>`).join('')}</div></div>
+        ${segs.map(g => { const c = colorOf(g.shift.name);
+          return `<div class="tl-row"><div class="tl-name" title="${esc(g.shift.name)}"><span class="dot" style="background:${c}"></span>${esc(g.shift.name)}</div>
+            <div class="tl-track"><div class="tl-bar" style="left:${g.sh/24*100}%;width:${(g.eh-g.sh)/24*100}%;background:${c}">${pad(g.sh)}–${pad(g.eh)}</div></div></div>`;
+        }).join('')}
+      </div>`;
+    }
+
+    // 人員清單
+    h += `<h3>當日人員</h3><table><thead><tr><th>姓名</th><th>當日時段</th><th class="num">時數</th><th></th></tr></thead><tbody>`;
+    if (!segs.length) h += `<tr><td colspan="4" class="empty">這天還沒有人排班</td></tr>`;
+    segs.forEach(g => {
+      const s = g.shift, cross = s.start < ds || s.end > de;
+      if (editingId === s.id){
+        const [ed, eh] = splitEnd(s.end), sd = new Date(s.start);
+        h += `<tr><td colspan="4">
+          <div class="edit-grid">
+            <input id="ed-name" list="nameList" value="${esc(s.name)}" placeholder="姓名">
+            <input type="date" id="ed-sDate" value="${dKey(sd)}">
+            <select id="ed-sHour">${hourOpts(0, 23, sd.getHours())}</select>
+            <input type="date" id="ed-eDate" value="${ed}">
+            <select id="ed-eHour">${hourOpts(0, 24, eh)}</select>
+          </div>
+          <div class="edit-actions"><span class="hint err" id="ed-hint" style="margin:0 auto 0 0"></span>
+            <button data-act="cancel">取消</button><button class="primary" data-act="save" data-id="${s.id}">儲存</button></div>
+        </td></tr>`;
+      } else {
+        h += `<tr><td><span class="dot" style="background:${colorOf(s.name)}"></span>${esc(s.name)}</td>
+          <td>${pad(g.sh)}:00 – ${pad(g.eh)}:00${cross ? `<div class="muted">跨日班：${fmt(s.start)} ~ ${fmt(s.end)}</div>` : ''}</td>
+          <td class="num">${g.hours} 小時</td>
+          <td class="num" style="white-space:nowrap"><button class="link" data-act="edit" data-id="${s.id}">編輯</button><button class="link danger" data-act="del" data-id="${s.id}">刪除</button></td></tr>`;
+      }
+    });
+    h += `</tbody></table>`;
+
+    // 當日新增
+    h += `<h3>新增人員到這天</h3><div class="add-box">
+      <div class="labels"><span>姓名</span><span>開始日期</span><span>開始</span><span>結束日期</span><span>結束</span></div>
+      <div class="edit-grid">
+        <input id="ad-name" list="nameList" placeholder="姓名" value="${esc(addDraft.name)}">
+        <input type="date" value="${openDay}" disabled>
+        <select id="ad-sHour">${hourOpts(0, 23, addDraft.sh)}</select>
+        <input type="date" id="ad-eDate" value="${addDraft.eDate < openDay ? openDay : addDraft.eDate}">
+        <select id="ad-eHour">${hourOpts(0, 24, addDraft.eh)}</select>
+      </div>
+      <div class="edit-actions"><span class="hint" id="ad-hint" style="margin:0 auto 0 0"></span><button class="primary" data-act="add">加入</button></div>
+    </div>`;
+
+    $('dayBody').innerHTML = h;
+  }
+
+  $('dayBody').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const act = btn.dataset.act, id = btn.dataset.id;
+    if (act === 'edit'){ editingId = id; renderDay(); $('ed-name')?.focus(); }
+    else if (act === 'cancel'){ editingId = null; renderDay(); }
+    else if (act === 'del'){ if (deleteShift(id)){ render(); renderDay(); } }
+    else if (act === 'save'){
+      const name = $('ed-name').value.trim();
+      const start = toTs($('ed-sDate').value, +$('ed-sHour').value), end = toTs($('ed-eDate').value, +$('ed-eHour').value);
+      const err = validate(name, start, end, id);
+      if (err){ $('ed-hint').textContent = err; return; }
+      const s = shifts.find(x => x.id === id);
+      colorOf(name); Object.assign(s, { name, start, end }); save();
+      editingId = null; render(); renderDay();
+    }
+    else if (act === 'add'){
+      const name = $('ad-name').value.trim();
+      const start = toTs(openDay, +$('ad-sHour').value), end = toTs($('ad-eDate').value, +$('ad-eHour').value);
+      Object.assign(addDraft, { name: '', sh: +$('ad-sHour').value, eDate: $('ad-eDate').value, eh: +$('ad-eHour').value });
+      const err = validate(name, start, end);
+      if (err){ addDraft.name = name; const hEl = $('ad-hint'); hEl.textContent = err; hEl.className = 'hint err'; return; }
+      addShift(name, start, end); render(); renderDay();
+      const hEl = $('ad-hint'); hEl.textContent = `已加入 ${name}（${hrs(start, end)} 小時）`; hEl.className = 'hint ok';
+    }
+  });
+
+  // ---------- 匯出 CSV ----------
+  $('exportBtn').addEventListener('click', () => {
+    const { y, m, list, segs } = monthData();
+    const inMonth = {}; segs.forEach(g => inMonth[g.shift.id] = (inMonth[g.shift.id] || 0) + g.hours);
+    const q = v => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [['姓名','開始','結束','本月時數'].map(q).join(',')]
+      .concat(list.map(s => [s.name, fmt(s.start), fmt(s.end), inMonth[s.id] || 0].map(q).join(',')));
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `排班表_${y}-${pad(m + 1)}.csv`; a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  updatePreview();
+  render();
+})();
+</script>
+</body>
+</html>
